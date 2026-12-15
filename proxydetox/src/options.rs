@@ -8,7 +8,8 @@ use std::{
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use detox_net::{PathOrUri, TcpKeepAlive};
+use detox_net::{HostAndPort, PathOrUri, TcpKeepAlive};
+use proxydetoxlib::Proxy;
 use tracing_subscriber::filter::LevelFilter;
 
 lazy_static::lazy_static! {
@@ -37,6 +38,7 @@ pub struct Options {
     pub race_connect: bool,
     pub parallel_connect: usize,
     pub direct_fallback: bool,
+    pub direct_proxy: Option<Proxy>,
     pub proxytunnel: bool,
     pub activate_socket: Option<String>,
     pub listen: Vec<SocketAddr>,
@@ -63,6 +65,26 @@ fn is_file_or_http_uri(v: &str) -> Result<PathOrUri, String> {
         return Err(format!("path '{}' does not exist or is not a file", &v));
     }
     Ok(p)
+}
+
+fn parse_direct_proxy(value: &str) -> Result<Proxy, &'static str> {
+    const INVALID: &str = "expected [http:// or https://]host:port";
+    let uri = value.parse::<http::Uri>().map_err(|_| INVALID)?;
+    if value.contains(['@', '?', '#'])
+        || !matches!(uri.path(), "" | "/")
+        || !matches!(uri.port_u16(), Some(1..))
+    {
+        return Err(INVALID);
+    }
+    let endpoint = HostAndPort::try_from_uri(&uri).map_err(|_| INVALID)?;
+    if endpoint.host().is_empty() {
+        return Err(INVALID);
+    }
+    match uri.scheme_str() {
+        None | Some("http") => Ok(Proxy::Http(endpoint)),
+        Some("https") => Ok(Proxy::Https(endpoint)),
+        _ => Err(INVALID),
+    }
 }
 
 fn is_valid_socket_addr(v: &str) -> Result<SocketAddr, String> {
@@ -228,6 +250,14 @@ impl Options {
                     .long("proxytunnel")
                     .help("Always use CONNECT method even for http resources")
                     .action(ArgAction::SetTrue),
+            )
+            .arg(
+                Arg::new("direct_proxy")
+                    .long("direct-proxy")
+                    .value_name("PROXY")
+                    .help("Route DIRECT connections through an HTTP or HTTPS proxy (e.g. http://127.0.0.1:8080)")
+                    .value_parser(parse_direct_proxy)
+                    .action(ArgAction::Set),
             )
             .arg(
                 Arg::new("direct_fallback")
@@ -396,6 +426,7 @@ impl From<ArgMatches> for Options {
             authorization,
             proxytunnel: m.get_flag("proxytunnel"),
             direct_fallback: m.get_flag("direct_fallback"),
+            direct_proxy: m.get_one::<Proxy>("direct_proxy").cloned(),
             connect_timeout: m
                 .get_one::<f64>("connect_timeout")
                 .map(|s| Duration::from_millis((*s * 1000.0) as u64))
@@ -512,6 +543,7 @@ mod tests {
     fn test_default() {
         let args = Options::parse_args(&["proxydetox".into()]);
         assert!(!args.direct_fallback);
+        assert_eq!(args.direct_proxy, None);
         assert!(!args.proxytunnel);
     }
 
@@ -524,6 +556,37 @@ mod tests {
         ]);
         assert!(args.direct_fallback);
         assert!(args.proxytunnel);
+    }
+
+    #[test]
+    fn test_direct_proxy() {
+        let args = Options::parse_args(&[
+            "proxydetox".into(),
+            "--direct-proxy".into(),
+            "http://127.0.0.1:7899".into(),
+        ]);
+        assert_eq!(
+            args.direct_proxy,
+            Some(Proxy::Http("127.0.0.1:7899".parse().unwrap()))
+        );
+        assert_eq!(parse_direct_proxy("127.0.0.1:7899").ok(), args.direct_proxy);
+        assert_eq!(
+            parse_direct_proxy("https://proxy.example:8443/").unwrap(),
+            Proxy::Https("proxy.example:8443".parse().unwrap())
+        );
+        for invalid in [
+            "",
+            ":80",
+            "http://host",
+            "host:0",
+            "host:65536",
+            "http://host:bad",
+            "socks5://host:80",
+            "http://user@host:80",
+            "http://host:80/path",
+        ] {
+            assert!(parse_direct_proxy(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

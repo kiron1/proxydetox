@@ -1,7 +1,7 @@
 use super::Context;
 use detox_auth::AuthenticatorFactory;
 use detox_net::{PathOrUri, TcpKeepAlive};
-use paclib::Evaluator;
+use paclib::{Evaluator, Proxy};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -13,6 +13,7 @@ pub struct Builder {
     auth: Option<AuthenticatorFactory>,
     proxytunnel: bool,
     direct_fallback: bool,
+    direct_proxy: Option<Proxy>,
     tls_config: Option<Arc<rustls::ClientConfig>>,
     connect_timeout: Option<Duration>,
     race_connect: bool,
@@ -50,6 +51,12 @@ impl Builder {
     /// use DIRECT when connecting the proxies failed
     pub fn direct_fallback(mut self, yesno: bool) -> Self {
         self.direct_fallback = yesno;
+        self
+    }
+
+    /// Route DIRECT entries, including the optional fallback, through this proxy.
+    pub fn direct_proxy(mut self, proxy: Option<Proxy>) -> Self {
+        self.direct_proxy = proxy;
         self
     }
 
@@ -108,6 +115,7 @@ impl Builder {
             race_connect: self.race_connect,
             parallel_connect: self.parallel_connect.max(1),
             direct_fallback: self.direct_fallback,
+            direct_proxy: self.direct_proxy,
             tls_config,
             connect_timeout: self.connect_timeout.unwrap_or(Duration::new(30, 0)),
             client_tcp_keepalive: self.client_tcp_keepalive,
