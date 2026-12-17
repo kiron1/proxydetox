@@ -4,6 +4,44 @@ use crate::environment::{Environment, httpd, read_to_string};
 use http::{Request, Response, Uri, header::PROXY_AUTHORIZATION};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn direct_proxy_only_handles_direct_requests() {
+    let direct = httpd::Server::new(|r| {
+        assert_eq!(r.uri(), "http://direct.example/test");
+        assert!(r.headers().get(PROXY_AUTHORIZATION).is_none());
+        Response::new(crate::environment::full("direct proxy"))
+    })
+    .await;
+    let upstream = httpd::Server::new(|r| {
+        assert_eq!(r.uri(), "http://other.example/test");
+        assert!(r.headers().get(PROXY_AUTHORIZATION).is_some());
+        Response::new(crate::environment::full("PAC proxy"))
+    })
+    .await;
+    let env = Environment::builder()
+        .pac_script(Some(format!(
+            r#"function FindProxyForURL(url, host) {{
+                return host === "direct.example" ? "DIRECT" : "PROXY {}";
+            }}"#,
+            upstream.host_and_port()
+        )))
+        .netrc_content(Some("default login test password test".into()))
+        .direct_proxy(&direct)
+        .build()
+        .await;
+
+    for (url, expected) in [
+        ("http://direct.example/test", "direct proxy"),
+        ("http://other.example/test", "PAC proxy"),
+    ] {
+        let req = Request::get(url).body(crate::environment::empty()).unwrap();
+        let resp = env.send(req).await;
+        assert_eq!(read_to_string(resp.into_body()).await, expected);
+    }
+
+    tokio::join!(env.shutdown(), direct.shutdown(), upstream.shutdown());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn http_get_via_proxy_request() {
     let http1 = httpd::Server::new(|r| {
         assert_eq!(r.method(), http::method::Method::GET);

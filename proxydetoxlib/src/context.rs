@@ -6,7 +6,7 @@ use detox_futures::FutureExt;
 use detox_hyper::conn::Connection;
 use detox_net::{HostAndPort, PathOrUri, TcpKeepAlive};
 use http::Uri;
-use paclib::ProxyOrDirect;
+use paclib::{Proxy, ProxyOrDirect};
 use std::fs::read_to_string;
 use std::future::IntoFuture;
 use std::net::IpAddr;
@@ -59,6 +59,7 @@ pub struct Context {
     pub(super) race_connect: bool,
     pub(super) parallel_connect: usize,
     pub(super) direct_fallback: bool,
+    direct_proxy: Option<Proxy>,
     pub(super) tls_config: Arc<rustls::ClientConfig>,
     pub(super) connect_timeout: Duration,
     pub(super) client_tcp_keepalive: TcpKeepAlive,
@@ -131,22 +132,20 @@ impl Context {
         let tunnel = method == hyper::Method::CONNECT || self.proxytunnel;
         tracing::Span::current().record("tunnel", tunnel);
 
-        let conn = match proxy {
-            ProxyOrDirect::Proxy(ref proxy) => {
-                if tunnel {
-                    Connection::http_tunnel(
-                        proxy.clone(),
-                        self.tls_config.clone(),
-                        self.auth.clone(),
-                        dst,
-                    )
-                } else {
-                    Connection::http_proxy(
-                        proxy.clone(),
-                        self.tls_config.clone(),
-                        self.auth.clone(),
-                    )
-                }
+        // A proxy for DIRECT must not receive the PAC proxies' credentials.
+        let (proxy, auth) = match (proxy, &self.direct_proxy) {
+            (ProxyOrDirect::Direct, Some(upstream)) => (
+                ProxyOrDirect::Proxy(upstream.clone()),
+                AuthenticatorFactory::None,
+            ),
+            (proxy, _) => (proxy, self.auth.clone()),
+        };
+        let conn = match &proxy {
+            ProxyOrDirect::Proxy(proxy) if tunnel => {
+                Connection::http_tunnel(proxy.clone(), self.tls_config.clone(), auth, dst)
+            }
+            ProxyOrDirect::Proxy(proxy) => {
+                Connection::http_proxy(proxy.clone(), self.tls_config.clone(), auth)
             }
             ProxyOrDirect::Direct => Connection::http(dst),
         };

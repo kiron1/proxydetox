@@ -58,6 +58,25 @@ listed above with the following content:
 --pac-file http://example.org/proxy.pac
 ```
 
+## Forwarding DIRECT connections
+
+Use `--direct-proxy` to send traffic selected by `DIRECT` to another proxy while
+keeping the original PAC file. For example, to send these connections to a local
+HTTP proxy on port 7899, run
+
+```sh
+proxydetox --pac-file proxy.pac --direct-proxy http://127.0.0.1:7899
+```
+
+The option accepts `host:port`, `http://host:port`, or `https://host:port`.
+Each `DIRECT` entry is replaced in place, preserving the order of the other
+proxies. This also applies to the default route when no PAC is loaded, the
+fallback on PAC evaluation errors, and the entry added by `--direct-fallback`.
+Without this option, `DIRECT` connects to the destination as usual.
+
+The direct proxy receives no Basic or Negotiate credentials from Proxydetox.
+Use a separate listener that does not forward requests back to Proxydetox.
+
 ## Negotiate authentication
 
 To enable the Negotiate authentication the `--negotiate` flag must be added when

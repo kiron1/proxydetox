@@ -6,6 +6,7 @@ pub mod socket;
 
 pub use crate::context::Context;
 pub use crate::session::Session;
+pub use paclib::Proxy;
 
 pub const DEFAULT_PAC_SCRIPT: &str = "function FindProxyForURL(url, host) { return \"DIRECT\"; }";
 

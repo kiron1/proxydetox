@@ -88,6 +88,26 @@ fn proxy_request_handler(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connect_via_direct_proxy() {
+    let proxy = httpd::Server::new(|req| {
+        assert_eq!(req.uri().authority().unwrap(), "target.example:443");
+        proxy_request_handler(req)
+    })
+    .await;
+    let env = Environment::builder()
+        .netrc_content(Some(String::new()))
+        .direct_proxy(&proxy)
+        .build()
+        .await;
+    let req = Request::connect("target.example:443")
+        .body(crate::environment::empty())
+        .unwrap();
+
+    check_tunnel(&env, req).await;
+    tokio::join!(env.shutdown(), proxy.shutdown());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn connect_proxy_request() {
     let http1 = httpd::Server::new(proxy_request_handler).await;
     let env = Environment::builder()
@@ -102,6 +122,11 @@ async fn connect_proxy_request() {
         .body(crate::environment::empty())
         .unwrap();
 
+    check_tunnel(&env, req).await;
+    tokio::join!(env.shutdown(), http1.shutdown());
+}
+
+async fn check_tunnel(env: &Environment, req: Request<crate::environment::Body>) {
     let (status, _headers, upgraded) = env.connect(req).await;
     assert_eq!(status, http::StatusCode::OK);
     let mut upgraded = TokioIo::new(upgraded.expect("upgraded"));
@@ -110,6 +135,4 @@ async fn connect_proxy_request() {
     upgraded.read_exact(&mut buf).await.unwrap();
     assert_eq!(&buf, b"PONG");
     upgraded.shutdown().await.unwrap();
-
-    tokio::join!(env.shutdown(), http1.shutdown());
 }

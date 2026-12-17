@@ -115,6 +115,7 @@ impl Environment {
 #[derive(Debug, Default)]
 pub(crate) struct Builder {
     pac_script: Option<String>,
+    direct_proxy: Option<proxydetoxlib::Proxy>,
     netrc_content: Option<String>,
     proxytunnel: bool,
 }
@@ -122,6 +123,13 @@ pub(crate) struct Builder {
 impl Builder {
     pub(crate) fn pac_script(mut self, pac_script: Option<String>) -> Self {
         self.pac_script = pac_script;
+        self
+    }
+
+    pub(crate) fn direct_proxy(mut self, server: &httpd::Server) -> Self {
+        self.direct_proxy = Some(proxydetoxlib::Proxy::Http(
+            server.host_and_port().parse().unwrap(),
+        ));
         self
     }
 
@@ -148,6 +156,7 @@ impl Builder {
                 self.pac_script
                     .unwrap_or_else(|| proxydetoxlib::DEFAULT_PAC_SCRIPT.to_string()),
             )
+            .direct_proxy(self.direct_proxy)
             .authenticator_factory(auth)
             .proxytunnel(self.proxytunnel)
             .build();

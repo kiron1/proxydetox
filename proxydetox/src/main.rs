@@ -151,6 +151,7 @@ async fn run(config: Arc<Options>) -> Result<(), proxydetoxlib::Error> {
         .race_connect(config.race_connect)
         .parallel_connect(config.parallel_connect)
         .direct_fallback(config.direct_fallback)
+        .direct_proxy(config.direct_proxy.clone())
         .client_tcp_keepalive(config.client_tcp_keepalive.clone())
         .build();
 
