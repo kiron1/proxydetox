@@ -220,6 +220,7 @@ impl Options {
                     .help(
                         "Custom IP address to be returned by the myIpAddress PAC function",
                     )
+                    .value_parser(clap::value_parser!(IpAddr))
                     .action(clap::ArgAction::Set),
             )
             .arg(netrc_arg)
@@ -524,6 +525,16 @@ mod tests {
         ]);
         assert!(args.direct_fallback);
         assert!(args.proxytunnel);
+    }
+
+    #[test]
+    fn test_my_ip_address() {
+        let args = Options::parse_args(&[
+            "proxydetox".into(),
+            "--my-ip-address".into(),
+            "10.1.2.3".into(),
+        ]);
+        assert_eq!(args.my_ip_address, Some("10.1.2.3".parse().unwrap()));
     }
 
     #[test]
