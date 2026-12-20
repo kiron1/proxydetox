@@ -222,12 +222,10 @@ async fn run(config: Arc<Options>) -> Result<(), proxydetoxlib::Error> {
                 tracing::error!(%cause, "graceful shutdown timeout");
             }
         }
-        Ok(Err(cause)) => {
-            tracing::error!(%cause, "server error");
-        }
-        Err(cause) => {
-            tracing::error!(%cause, "spawn error");
-        }
+        // The caller logs the error and exits with a failure status, so a
+        // service manager can see that the proxy stopped.
+        Ok(Err(cause)) => return Err(cause.into()),
+        Err(cause) => return Err(std::io::Error::other(cause).into()),
     }
 
     Ok(())
