@@ -194,11 +194,11 @@ async fn run(config: Arc<Options>) -> Result<(), proxydetoxlib::Error> {
         tokio::select! {
             _ = reload_trigger() => {
                 context.load_pac_file(&config.pac_file).await?;
-                context.set_my_ip_address(my_ip_address()).await?;
+                context.set_my_ip_address(config.my_ip_address.unwrap_or_else(my_ip_address)).await?;
             },
             _ = direct_mode_trigger() => {
                 context.load_pac_file(&None).await?;
-                context.set_my_ip_address(my_ip_address()).await?;
+                context.set_my_ip_address(config.my_ip_address.unwrap_or_else(my_ip_address)).await?;
             },
             _ = shutdown_trigger() => {
                 tracing::info!("shutdown requested");
