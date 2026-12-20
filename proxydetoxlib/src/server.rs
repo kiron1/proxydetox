@@ -147,7 +147,14 @@ where
                         },
                         None => unreachable!(),
                     };
-                    let addr = stream.peer_addr().expect("peer_addr");
+                    let addr = match stream.peer_addr() {
+                        Ok(addr) => addr,
+                        Err(cause) => {
+                            // the client may reset the connection before we get here
+                            tracing::debug!(%cause, "dropping connection without peer address");
+                            continue;
+                        }
+                    };
                     let conn = http_server.serve_connection(TokioIo::new(stream), Session::new(context.clone(), addr));
                     let handler = Handler {
                         addr,
