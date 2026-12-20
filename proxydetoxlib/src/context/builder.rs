@@ -131,14 +131,39 @@ impl Builder {
 }
 
 fn default_tls_config() -> Arc<rustls::ClientConfig> {
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls_native_certs::load_native_certs().expect("load platform certs") {
-        roots.add(cert).unwrap();
-    }
+    let roots = native_roots(rustls_native_certs::load_native_certs());
 
     let config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
 
     Arc::new(config)
+}
+
+/// A broken or unexpected entry in the platform store must not stop the
+/// proxy: use what can be loaded and report the rest.
+fn native_roots(native: rustls_native_certs::CertificateResult) -> rustls::RootCertStore {
+    for cause in &native.errors {
+        tracing::warn!(%cause, "failed to load platform certificates");
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    let (_, ignored) = roots.add_parsable_certificates(native.certs);
+    if ignored > 0 {
+        tracing::warn!(ignored, "ignored invalid platform certificates");
+    }
+    roots
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_roots_skips_invalid_certificates() {
+        let mut native = rustls_native_certs::CertificateResult::default();
+        native
+            .certs
+            .push(rustls::pki_types::CertificateDer::from(vec![1, 2, 3]));
+        assert!(native_roots(native).is_empty());
+    }
 }
