@@ -131,12 +131,7 @@ impl Builder {
     }
 
     pub(crate) async fn build(self) -> Environment {
-        INIT.call_once(|| {
-            rustls::crypto::CryptoProvider::install_default(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            )
-            .expect("CryptoProvider::install_default");
-        });
+        init_crypto_provider();
 
         let auth = self
             .netrc_content
@@ -189,6 +184,15 @@ impl Builder {
             local_addr,
         }
     }
+}
+
+pub(crate) fn init_crypto_provider() {
+    INIT.call_once(|| {
+        rustls::crypto::CryptoProvider::install_default(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        )
+        .expect("CryptoProvider::install_default");
+    });
 }
 
 pub(crate) fn empty() -> Body {

@@ -80,3 +80,43 @@ async fn api_get_proxy_pac() {
 
     env.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn api_after_client_reset() {
+    crate::environment::init_crypto_provider();
+
+    let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Queue a connection that is reset before the server accepts it.
+    let reset = tokio::net::TcpStream::connect(addr).await.unwrap();
+    reset.set_zero_linger().unwrap();
+    drop(reset);
+
+    let context = proxydetoxlib::Context::builder()
+        .pac_script(proxydetoxlib::DEFAULT_PAC_SCRIPT.to_string())
+        .build();
+    let (server, control) = proxydetoxlib::server::Server::new(
+        tokio_stream::wrappers::TcpListenerStream::new(listener),
+        context,
+    );
+    let server = tokio::spawn(async move { server.run().await });
+
+    let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .unwrap();
+    tokio::spawn(connection);
+    let req = Request::get("/")
+        .header(http::header::CONNECTION, "close")
+        .body(crate::environment::empty())
+        .unwrap();
+    let resp = sender.send_request(req).await.unwrap();
+    assert_eq!(resp.status(), http::StatusCode::OK);
+
+    control.shutdown();
+    server.await.unwrap().unwrap();
+}
